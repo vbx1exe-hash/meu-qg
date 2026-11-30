@@ -2429,7 +2429,7 @@ function abrirConfig(primeira){const p=Object.assign({},PERFIL);const E=S.config
       <div class="f full"><label>Suas empresas e áreas (aparecem em Demandas e na Rotina)</label><div class="emp-grid">${E.map((e,i)=>`<div class="emp-it"><input type="color" class="emp-cor" data-i="${i}" value="${esc(e.cor)}" aria-label="Cor"><input class="inp emp-n" data-i="${i}" value="${esc(e.nome)}" aria-label="Nome da área ${i+1}"></div>`).join('')}</div></div>
       <div class="f full"><label for="cPil">Pilares de conteúdo (separados por vírgula)</label><input class="inp" id="cPil" value="${esc(p.pilares.join(', '))}"></div>
     </div>
-    ${primeira?'':`<div class="cfg-dados"><div><b>Seus dados</b><div class="small muted">Ficam salvos neste aparelho. Faça um backup de vez em quando e use para passar para outro aparelho. <span class="small"><a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a> · <a href="termos.html" target="_blank" rel="noopener">Termos</a> · <a href="reembolso.html" target="_blank" rel="noopener">Reembolso</a></span></div></div>
+    ${primeira?`<div class="cfg-dados"><div><b>Já usa o Meu QG?</b><div class="small muted">Traga seus dados de outro aparelho com o arquivo de backup.</div></div><div class="hstack"><label class="btn sm" style="cursor:pointer">Restaurar backup<input type="file" id="cRes" accept=".json,application/json" hidden></label></div></div>`:`<div class="cfg-dados"><div><b>Seus dados</b><div class="small muted">Ficam salvos neste aparelho. Faça um backup de vez em quando e use para passar para outro aparelho. <span class="small"><a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a> · <a href="termos.html" target="_blank" rel="noopener">Termos</a> · <a href="reembolso.html" target="_blank" rel="noopener">Reembolso</a></span></div></div>
       <div class="hstack"><button type="button" class="btn sm" id="cBak">Baixar backup</button><label class="btn sm" style="cursor:pointer">Restaurar backup<input type="file" id="cRes" accept=".json,application/json" hidden></label><button type="button" class="btn sm ghost danger" id="cDel">Apagar tudo</button></div></div>`}
     <div class="cfg-ft"><button class="btn pri" type="submit">${primeira?'Começar a usar':'Salvar'}</button></div></form>`;
   ov.hidden=false;document.body.classList.add('cfg-aberto');
@@ -2439,7 +2439,8 @@ function abrirConfig(primeira){const p=Object.assign({},PERFIL);const E=S.config
   ov.querySelectorAll('[data-tema]').forEach(b=>b.onclick=()=>{p.tema=b.dataset.tema;ov.querySelectorAll('[data-tema]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));tema(p.tema)});
   const fechar=()=>{ov.hidden=true;document.body.classList.remove('cfg-aberto');aplicarCor(PERFIL.cor);tema(skin()==='escuro'?'escuro':'claro')};
   const x=ov.querySelector('#cfgX');if(x)x.onclick=fechar;
-  if(!primeira){ov.querySelector('#cBak').onclick=baixarBackup;ov.querySelector('#cRes').onchange=e=>{const f=e.target.files[0];if(f)restaurarBackup(f)};
+  {const cr=ov.querySelector('#cRes');if(cr)cr.onchange=e=>{const f=e.target.files[0];if(f)restaurarBackup(f)}}
+  if(!primeira){ov.querySelector('#cBak').onclick=baixarBackup;
     const del=ov.querySelector('#cDel');del.onclick=()=>{if(!del.dataset.armed){del.dataset.armed=1;del.textContent='Confirmar: apagar tudo deste aparelho?';return}apagarTudo()}}
   ov.querySelector('#cfgForm').onsubmit=e=>{e.preventDefault();const nome=ov.querySelector('#cNome').value.trim();if(!nome){ov.querySelector('#cNome').focus();return}
     const marca=(ov.querySelector('#cMarca').value.trim()||nome.split(' ')[0]).toLowerCase().replace(/\s+/g,'');
