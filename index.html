@@ -2384,7 +2384,18 @@ const CORES=[['Azul','#3d7bfd'],['Laranja','#f26b1d'],['Verde','#16a34a'],['Roxo
 
 /* ---------- agenda local (no aparelho) ---------- */
 function evLocais(){return ((S.agenda||{}).eventos)||[]}
-function evRange(ini,fim){return {events:evLocais().filter(e=>{const s=(e.start.date||String(e.start.dateTime).slice(0,10));const en=(e.end.date||String(e.end.dateTime).slice(0,10));return en>=ini&&s<fim})}}
+const diaDe=x=>x.date||String(x.dateTime).slice(0,10);
+const difDias=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
+const repAtiva=e=>!!(e&&e.repete&&e.repete.dias&&e.repete.dias.length);
+/* eventos que se repetem toda semana (ex.: toda quarta e quinta) viram um evento por dia no período pedido */
+function evRange(ini,fim){const out=[];
+  for(const e of evLocais()){const s=diaDe(e.start),en=diaDe(e.end);
+    if(!repAtiva(e)){if(en>=ini&&s<fim)out.push(e);continue}
+    const ex=e.excecoes||[],R=e.repete;
+    for(let d=ini>s?ini:s;d<fim;d=addDays(d,1)){if(R.ate&&d>R.ate)break;if(!R.dias.includes(new Date(d+'T12:00').getDay())||ex.includes(d))continue;
+      const sh=x=>x.date?{date:addDays(d,difDias(s,x.date))}:{dateTime:addDays(d,difDias(s,String(x.dateTime).slice(0,10)))+String(x.dateTime).slice(10)};
+      out.push(Object.assign({},e,{id:e.id+'@'+d,recurringEventId:e.id,start:sh(e.start),end:sh(e.end)}))}}
+  return {events:out}}
 function gWatch(slot,server,tool,input){
   if(server===GCAL&&tool==='list_events'){const ini=String(input.startTime).slice(0,10),fim=String(input.endTime).slice(0,10);const key=ini+'|'+fim;const novo=slot.key!==key;
     slot.key=key;slot.loading=false;slot.err=null;Object.defineProperty(slot,'data',{get(){return evRange(ini,fim)},configurable:true,enumerable:true});if(novo)render();return}
@@ -2392,11 +2403,22 @@ function gWatch(slot,server,tool,input){
 async function gCall(server,tool,input){if(server!==GCAL)throw {code:'no_mcp'};
   const A=S.agenda=Object.assign({eventos:[]},S.agenda||{});const L=A.eventos=[...A.eventos];
   const quando=(t,all)=>all?{date:String(t).slice(0,10)}:{dateTime:String(t).slice(0,19)};
-  if(tool==='create_event'){const ev={id:uid(),summary:input.summary||'(sem título)',location:input.location||'',description:input.description||'',start:quando(input.startTime,input.allDay),end:quando(input.endTime||input.startTime,input.allDay)};L.push(ev);commit('agenda');return ev}
-  const i=L.findIndex(e=>e.id===input.eventId);if(i<0)throw {code:'tool_error',message:'Evento não encontrado'};
-  if(tool==='delete_event'){L.splice(i,1);commit('agenda');return {}}
-  if(tool==='update_event'){const e=Object.assign({},L[i]);['summary','location','description'].forEach(k=>{if(k in input)e[k]=input[k]});
-    if(input.startTime){const all=input.allDay===true||(input.allDay===undefined&&!!e.start.date);e.start=quando(input.startTime,all);e.end=quando(input.endTime||input.startTime,all)}
+  if(tool==='create_event'){const ev={id:uid(),summary:input.summary||'(sem título)',location:input.location||'',description:input.description||'',start:quando(input.startTime,input.allDay),end:quando(input.endTime||input.startTime,input.allDay)};
+    if(input.repete&&input.repete.dias&&input.repete.dias.length)ev.repete=input.repete;L.push(ev);commit('agenda');return ev}
+  const [bid,occ]=String(input.eventId).split('@');
+  const i=L.findIndex(e=>e.id===bid);if(i<0)throw {code:'tool_error',message:'Evento não encontrado'};
+  if(tool==='delete_event'){if(occ&&!input.serie){L[i]=Object.assign({},L[i],{excecoes:[...(L[i].excecoes||[]),occ]})}else L.splice(i,1);commit('agenda');return {}}
+  if(tool==='update_event'){const e=Object.assign({},L[i]);
+    /* arrastou um dia de um evento que se repete para outro dia: só aquele dia muda */
+    if(occ&&!input.serie&&input.startTime){e.excecoes=[...(e.excecoes||[]),occ];L[i]=e;
+      const all=input.allDay===true||(input.allDay===undefined&&!!e.start.date);const novo={id:uid(),summary:e.summary,location:e.location,description:e.description,start:quando(input.startTime,all),end:quando(input.endTime||input.startTime,all)};
+      L.push(novo);commit('agenda');return novo}
+    ['summary','location','description'].forEach(k=>{if(k in input)e[k]=input[k]});
+    if('repete' in input){if(input.repete&&input.repete.dias&&input.repete.dias.length)e.repete=input.repete;else{delete e.repete;delete e.excecoes}}
+    if(input.startTime){const all=input.allDay===true||(input.allDay===undefined&&!!e.start.date);
+      if(repAtiva(e)&&occ){/* na série muda o horário, não a data de início */const b=diaDe(e.start),di=String(input.startTime).slice(0,10),df=String(input.endTime||input.startTime).slice(0,10);
+        e.start=quando(b+String(input.startTime).slice(10),all);e.end=quando(addDays(b,difDias(di,df))+String(input.endTime||input.startTime).slice(10),all)}
+      else{e.start=quando(input.startTime,all);e.end=quando(input.endTime||input.startTime,all)}}
     L[i]=e;commit('agenda');return e}
   throw {code:'tool_error',message:'Ação não suportada'}}
 
@@ -2526,6 +2548,66 @@ A.backup=baixarBackup;
     j.querySelectorAll('button[data-k]').forEach(b=>{const el=document.getElementById(b.dataset.k);if(el&&el.getBoundingClientRect().top<140)at=b});
     at=at||j.querySelector('button[data-k]');j.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===at))}
   addEventListener('scroll',()=>{if(espia.q)return;espia.q=requestAnimationFrame(()=>{espia.q=0;espia()})},{passive:true});
+})();
+
+
+/* ---------- agenda: repetir toda semana nos dias escolhidos ---------- */
+(function(){
+  const st=document.createElement('style');st.textContent=`
+.rep-f .rep-dias{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rep-d{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:800;font-size:13px;cursor:pointer;
+  transition:background-color .3s cubic-bezier(.2,.8,.2,1),color .25s,border-color .3s,transform .2s}
+.rep-d:active{transform:scale(.92)}
+.rep-d[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.rep-atalho{all:unset;cursor:pointer;font-size:12px;font-weight:700;color:var(--accent);margin-left:4px;padding:4px 6px}
+.rep-resumo{font-size:13px;color:var(--muted);margin-top:6px}
+.rep-ate{display:flex;align-items:center;gap:8px;margin-top:8px}.rep-ate[hidden]{display:none}.rep-ate input{max-width:170px}`;
+  document.head.appendChild(st);
+  const L1=['D','S','T','Q','Q','S','S'],NOME=['domingo','segunda','terça','quarta','quinta','sexta','sábado'],CURTO=['dom','seg','ter','qua','qui','sex','sáb'];
+  const resumo=d=>{if(!d.length)return 'Não repete.';const o=[...d].sort();if(o.join()==='1,2,3,4,5')return 'Repete de segunda a sexta.';if(o.length===7)return 'Repete todos os dias.';
+    const n=o.map(i=>NOME[i]);return 'Repete toda '+(n.length>1?n.slice(0,-1).join(', ')+' e '+n[n.length-1]:n[0])+'.'};
+  window.repResumoCurto=d=>d&&d.length?[...d].sort().map(i=>CURTO[i]).join(', '):'';
+  /* põe os dias da semana dentro do formulário aberto e devolve como ler a escolha */
+  function campoRepetir(R){const d=$('#dlg');const bd=$('.dlg-bd',d);if(!bd)return ()=>null;const sel=new Set((R&&R.dias)||[]);
+    bd.insertAdjacentHTML('beforeend',`<div class="f full rep-f"><label>Repetir toda semana</label>
+      <div class="rep-dias">${L1.map((l,i)=>`<button type="button" class="rep-d" data-d="${i}" aria-pressed="${sel.has(i)}" title="${NOME[i]}" aria-label="${NOME[i]}">${l}</button>`).join('')}
+      <button type="button" class="rep-atalho" data-p="uteis">Seg a sex</button><button type="button" class="rep-atalho" data-p="limpa">Não repetir</button></div>
+      <div class="rep-resumo"></div>
+      <div class="rep-ate" hidden><label for="f_repAte" style="margin:0">Até</label><input class="inp" type="date" id="f_repAte" value="${esc((R&&R.ate)||'')}"><span class="small muted">(deixe vazio para sempre)</span></div></div>`);
+    const f=$('.rep-f',bd);
+    const pinta=()=>{f.querySelectorAll('.rep-d').forEach(b=>b.setAttribute('aria-pressed',String(sel.has(+b.dataset.d))));$('.rep-resumo',f).textContent=resumo([...sel]);$('.rep-ate',f).hidden=!sel.size};
+    f.querySelectorAll('.rep-d').forEach(b=>b.onclick=()=>{const k=+b.dataset.d;sel.has(k)?sel.delete(k):sel.add(k);pinta()});
+    f.querySelectorAll('.rep-atalho').forEach(b=>b.onclick=()=>{sel.clear();if(b.dataset.p==='uteis')[1,2,3,4,5].forEach(k=>sel.add(k));pinta()});
+    pinta();
+    return ()=>sel.size?{dias:[...sel].sort(),ate:$('#f_repAte',f).value||''}:null}
+  const FORM_EV=[{k:'summary',label:'Título',req:1,full:1},{k:'dia',label:'Data',type:'date'},{k:'allDay',label:'Dia todo',type:'check'},{k:'ini',label:'Início',type:'time'},{k:'fim',label:'Fim',type:'time'},{k:'location',label:'Local',full:1},{k:'description',label:'Descrição',type:'textarea'}];
+  novoEvento=function(dia){let ler=()=>null;
+    openForm({title:'Novo evento',saveLabel:'Criar evento',fields:FORM_EV,value:{dia:dia||today(),ini:'09:00',fim:'10:00'},
+      onSave:async o=>{const R=ler();const d=o.dia||today();const inp={summary:o.summary};
+        if(o.allDay){inp.allDay=true;inp.startTime=d+'T00:00:00';inp.endTime=addDays(d,1)+'T00:00:00'}
+        else{const a=o.ini||'09:00';let b=o.fim||a;if(b<=a){const[h,m]=a.split(':').map(Number);b=pad(Math.min(23,h+1))+':'+pad(m)}inp.startTime=d+'T'+a+':00';inp.endTime=d+'T'+b+':00'}
+        if(o.location)inp.location=o.location;if(o.description)inp.description=o.description;if(R)inp.repete=R;
+        try{await gCall(GCAL,'create_event',inp);toast(R?'Evento criado: '+resumo(R.dias).toLowerCase():'Evento criado');render()}catch(e){toast(gMsg(e,'a agenda'))}}});
+    ler=campoRepetir(null)};
+  editarEvento=function(e){const [bid,occ]=String(e.id).split('@');const base=evLocais().find(x=>x.id===bid)||{};const R0=repAtiva(base)?base.repete:null;let ler=()=>null;
+    const fimDia=e.all?addDays(isoOf(e.fim),-1):isoOf(e.fim);
+    openForm({title:R0?'Editar evento · vale para todos os dias':'Editar evento',saveLabel:'Salvar evento',fields:FORM_EV,
+      value:{summary:e.titulo,dia:e.dia,allDay:e.all,ini:e.all?'09:00':pad(e.ini.getHours())+':'+pad(e.ini.getMinutes()),fim:e.all?'10:00':pad(e.fim.getHours())+':'+pad(e.fim.getMinutes()),location:e.local,description:(e.desc||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'')},
+      onSave:async o=>{const R=ler();const d=o.dia||e.dia;const inp={eventId:e.id,serie:true};
+        if(o.summary!==e.titulo)inp.summary=o.summary;if(o.location!==e.local)inp.location=o.location;
+        const descAntiga=(e.desc||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'');if(o.description!==descAntiga)inp.description=o.description;
+        if(o.allDay){const dias=e.all?Math.max(1,difDias(e.dia,fimDia)+1):1;if(!e.all||d!==e.dia){inp.allDay=true;inp.startTime=d+'T00:00:00';inp.endTime=addDays(d,dias)+'T00:00:00'}}
+        else{const a=o.ini||'09:00';let b=o.fim||a;let dEnd=d;if(b<=a){if(e.all){const[h,m]=a.split(':').map(Number);b=pad(Math.min(23,h+1))+':'+pad(m)}else dEnd=addDays(d,1)}
+          const ni=d+'T'+a+':00',nf_=dEnd+'T'+b+':00';if(e.all||ni!==localISO(e.ini)||nf_!==localISO(e.fim)){if(e.all)inp.allDay=false;inp.startTime=ni;inp.endTime=nf_}}
+        if(JSON.stringify(R)!==JSON.stringify(R0)){inp.repete=R;if(!R&&occ&&!inp.startTime){/* parou de repetir: fica só neste dia */const all=e.all;inp.allDay=all;inp.startTime=all?d+'T00:00:00':localISO(e.ini);inp.endTime=all?addDays(d,1)+'T00:00:00':localISO(e.fim)}}
+        if(Object.keys(inp).length===2){toast('Nada mudou');return}
+        try{await gCall(GCAL,'update_event',inp);toast('Evento atualizado');render()}catch(err){toast('Não salvou: '+gMsg(err,'a agenda'))}},
+      onDelete:async()=>{try{await gCall(GCAL,'delete_event',{eventId:e.id});toast(occ?'Excluído só neste dia':'Evento excluído');render()}catch(err){toast('Não excluiu: '+gMsg(err,'a agenda'))}}});
+    ler=campoRepetir(R0);
+    if(R0&&occ){const del=$('#dlg #delBtn');if(del){del.textContent='Excluir só este dia';
+      del.insertAdjacentHTML('afterend','<button type="button" class="btn ghost danger" id="delTodos">Excluir todos</button>');const dt=$('#dlg #delTodos');
+      dt.onclick=async()=>{if(!dt.dataset.armed){dt.dataset.armed=1;dt.textContent='Confirmar: apagar todos';return}$('#dlg').close();
+        try{await gCall(GCAL,'delete_event',{eventId:e.id,serie:true});toast('Evento excluído de todos os dias');render()}catch(err){toast('Não excluiu: '+gMsg(err,'a agenda'))}}}}};
 })();
 initStore();
 aplicarCor(PERFIL.cor);
