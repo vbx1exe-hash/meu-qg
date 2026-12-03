@@ -2842,6 +2842,17 @@ A.backup=baixarBackup;
     document.querySelectorAll('#view .week .wd[data-dia]').forEach(el=>{if(+el.dataset.dia===am&&!el.classList.contains('amanha')){el.classList.add('amanha');el.querySelector('b').insertAdjacentHTML('afterend','<span class="wd-tag">amanhã</span>');el.title='Amanhã · '+el.title}});
     return r};
 })();
+/* ===== Demandas · "Editar empresas": no celular fica só o ícone ===== */
+(function(){
+  const st=document.createElement('style');st.textContent=`
+#view [data-act="cfgEmp"] .emp-ic{display:inline-grid;place-items:center}#view [data-act="cfgEmp"] .emp-ic svg{width:15px;height:15px}
+@media (max-width:760px){#view [data-act="cfgEmp"]{padding:6px 9px;gap:0}#view [data-act="cfgEmp"] .emp-tx{display:none}}`;document.head.appendChild(st);
+  const dr=doRender;
+  doRender=function(){const r=dr.apply(this,arguments);
+    document.querySelectorAll('#view [data-act="cfgEmp"]').forEach(b=>{if(b.querySelector('.emp-ic'))return;const t=b.textContent.trim();
+      b.innerHTML='<span class="emp-ic">'+svgI('edit','')+'</span><span class="emp-tx">'+esc(t)+'</span>';b.setAttribute('aria-label',t);b.title=t});
+    return r};
+})();
 initStore();
 aplicarCor(PERFIL.cor);
 if(!PERFIL_OK())setTimeout(()=>abrirConfig(true),80);
