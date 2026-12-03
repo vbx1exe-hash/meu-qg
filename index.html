@@ -2580,6 +2580,7 @@ A.backup=baixarBackup;
     f.querySelectorAll('.rep-atalho').forEach(b=>b.onclick=()=>{sel.clear();if(b.dataset.p==='uteis')[1,2,3,4,5].forEach(k=>sel.add(k));pinta()});
     pinta();
     return ()=>sel.size?{dias:[...sel].sort(),ate:$('#f_repAte',f).value||''}:null}
+  window.campoRepetir=campoRepetir;window.repResumo=resumo;
   const FORM_EV=[{k:'summary',label:'Título',req:1,full:1},{k:'dia',label:'Data',type:'date'},{k:'allDay',label:'Dia todo',type:'check'},{k:'ini',label:'Início',type:'time'},{k:'fim',label:'Fim',type:'time'},{k:'location',label:'Local',full:1},{k:'description',label:'Descrição',type:'textarea'}];
   novoEvento=function(dia){let ler=()=>null;
     openForm({title:'Novo evento',saveLabel:'Criar evento',fields:FORM_EV,value:{dia:dia||today(),ini:'09:00',fim:'10:00'},
@@ -2608,6 +2609,81 @@ A.backup=baixarBackup;
       del.insertAdjacentHTML('afterend','<button type="button" class="btn ghost danger" id="delTodos">Excluir todos</button>');const dt=$('#dlg #delTodos');
       dt.onclick=async()=>{if(!dt.dataset.armed){dt.dataset.armed=1;dt.textContent='Confirmar: apagar todos';return}$('#dlg').close();
         try{await gCall(GCAL,'delete_event',{eventId:e.id,serie:true});toast('Evento excluído de todos os dias');render()}catch(err){toast('Não excluiu: '+gMsg(err,'a agenda'))}}}}};
+})();
+
+
+/* ---------- rotina: blocos que se repetem toda semana nos dias escolhidos ---------- */
+(function(){
+  const st=document.createElement('style');st.textContent=`
+.rep-ic{display:inline-flex;vertical-align:-2px;margin-right:3px;opacity:.75}.rep-ic svg{width:11px;height:11px}
+.rep-lista{display:flex;flex-direction:column;gap:6px}
+.rep-it{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2,var(--surface));border:1px solid var(--line);cursor:pointer;border-left:4px solid var(--c);transition:transform .2s}
+.rep-it:active{transform:scale(.98)}
+.rep-it b{display:block;font-size:14px}.rep-it small{color:var(--muted);font-size:12px}
+.rep-it .rep-hr{margin-left:auto;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rq-rep{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.rq-rep .rep-d{width:34px;height:34px;font-size:12px}
+.rq-rep-l{font-size:12px;color:var(--muted);width:100%}
+@media (max-width:760px){.rt-grid > .stack > .rep-panel{order:-1}}`;
+  document.head.appendChild(st);
+  const ICR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>';
+  const L1=['D','S','T','Q','Q','S','S'],NOME=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+  const regras=()=>{const R=rotObj();if(!Array.isArray(R.repetir))R.repetir=[];return R.repetir};
+  const dowDe=d=>new Date(d+'T12:00').getDay();
+  const campos=o=>({titulo:o.titulo,ini:o.ini,fim:o.fim,cat:o.cat,notas:o.notas||''});
+  /* coloca no dia os blocos que se repetem nele (uma vez só; se você apagar o bloco daquele dia, ele não volta) */
+  function garante(d){const R=rotObj(),rg=R.repetir||[];if(!rg.length)return false;const dow=dowDe(d),L=(R.dias||{})[d]||[];const add=[];
+    rg.forEach(r=>{if(!r.dias.includes(dow)||d<r.desde||(r.ate&&d>r.ate)||(r.excecoes||[]).includes(d)||L.some(b=>b.rep===r.id))return;
+      add.push(Object.assign({id:uid(),feito:false,rep:r.id},campos(r)))});
+    if(!add.length)return false;R.dias=Object.assign({},R.dias);R.dias[d]=[...L,...add];return true}
+  /* depois de mudar a regra: atualiza os dias de hoje em diante que ainda não foram feitos */
+  function propaga(r){const R=rotObj(),hoje=today();R.dias=Object.assign({},R.dias);
+    Object.keys(R.dias).forEach(k=>{if(k<hoje)return;const fora=!r.dias.includes(dowDe(k))||(r.ate&&k>r.ate);
+      R.dias[k]=R.dias[k].filter(b=>!(b.rep===r.id&&!b.feito&&fora)).map(b=>b.rep===r.id&&!b.feito?Object.assign(b,campos(r)):b)})}
+  function tiraRegra(r,desde){const R=rotObj();R.repetir=regras().filter(x=>x.id!==r.id);R.dias=Object.assign({},R.dias);
+    Object.keys(R.dias).forEach(k=>{R.dias[k]=R.dias[k].filter(b=>!(b.rep===r.id&&!b.feito&&k>=desde)).map(b=>{if(b.rep===r.id){const c=Object.assign({},b);delete c.rep;return c}return b})})}
+  const novaRegra=(o,Rp,d)=>{const r=Object.assign({id:uid(),desde:d,excecoes:[]},campos(o),Rp);regras().push(r);return r};
+  rotForm=function(b,d,ini){const isNew=!b;const L=rotLista(d);const regra=b&&b.rep?regras().find(r=>r.id===b.rep):null;let ler=()=>null;
+    const v=b?Object.assign({},b):{ini:ini||'08:00',fim:minTo(Math.min(toMin(ini||'08:00')+60,23*60+59)),cat:rotCats()[0][0]};
+    openForm({title:(isNew?'Novo bloco · ':'Editar bloco · ')+DOWF[dowDe(d)]+' '+fmtD(d)+(regra?' · vale para todos os dias':''),fields:ROT_F(),value:v,
+      onSave:o=>{if(o.fim&&toMin(o.fim)<=toMin(o.ini))o.fim=minTo(Math.min(toMin(o.ini)+30,23*60+59));const Rp=ler();
+        if(isNew){if(Rp){const r=novaRegra(o,Rp,d);if(Rp.dias.includes(dowDe(d)))L.push(Object.assign({id:uid(),feito:false,rep:r.id},campos(o)));
+            rotSalvar(d,L);toast('Bloco criado. '+repResumo(Rp.dias));return}
+          L.push(Object.assign({id:uid(),feito:false},o));rotSalvar(d,L);return}
+        const alvo=L.find(x=>x.id===b.id);if(!alvo)return;Object.assign(alvo,o);
+        if(regra){if(Rp){Object.assign(regra,campos(o),Rp);propaga(regra)}else{tiraRegra(regra,addDays(d,1));delete alvo.rep}}
+        else if(Rp){const r=novaRegra(o,Rp,d);alvo.rep=r.id}
+        rotSalvar(d,L)},
+      onDelete:isNew?null:()=>{if(regra)regra.excecoes=[...(regra.excecoes||[]),d];rotSalvar(d,L.filter(x=>x.id!==b.id))}});
+    ler=campoRepetir(regra?{dias:regra.dias,ate:regra.ate}:null);
+    if(regra){const del=$('#dlg #delBtn');if(del){del.textContent='Excluir só este dia';
+      del.insertAdjacentHTML('afterend','<button type="button" class="btn ghost danger" id="delTodos">Excluir todos</button>');const dt=$('#dlg #delTodos');
+      dt.onclick=()=>{if(!dt.dataset.armed){dt.dataset.armed=1;dt.textContent='Confirmar: apagar todos';return}$('#dlg').close();tiraRegra(regra,d);commit('rotina');toast('Bloco tirado de todos os dias')}}}};
+  /* editar a repetição direto pela lista "Repetem toda semana" */
+  A.rotRegra=el=>{const r=regras().find(x=>x.id===el.dataset.id);if(!r)return;let ler=()=>null;
+    openForm({title:'Bloco que se repete',saveLabel:'Salvar',fields:ROT_F(),value:Object.assign({},r),
+      onSave:o=>{if(o.fim&&toMin(o.fim)<=toMin(o.ini))o.fim=minTo(Math.min(toMin(o.ini)+30,23*60+59));const Rp=ler();
+        if(Rp){Object.assign(r,campos(o),Rp);propaga(r)}else tiraRegra(r,addDays(today(),1));garante(today());commit('rotina')},
+      onDelete:()=>{tiraRegra(r,today());commit('rotina')}});
+    ler=campoRepetir({dias:r.dias,ate:r.ate})};
+  /* antes de desenhar: garante os blocos de hoje e do dia aberto; depois: ícone de repetição, lista e dias no "Adicionar bloco" */
+  const dr=doRender;
+  doRender=function(){let m=garante(today());if(route()==='agenda'&&ui.agTab==='rotina')m=garante(rotDia())||m;if(m)commit('rotina');
+    dr();
+    if(route()!=='agenda'||ui.agTab!=='rotina')return;const d=rotDia(),L=rotLista(d),rg=regras();
+    document.querySelectorAll('.rb[data-id]').forEach(el=>{const b=L.find(x=>x.id===el.dataset.id);const sm=el.querySelector('.rb-t small');if(b&&b.rep&&sm&&!sm.querySelector('.rep-ic'))sm.insertAdjacentHTML('afterbegin','<span class="rep-ic" title="Repete toda semana">'+ICR+'</span>')});
+    const side=document.querySelector('.rt-grid > .stack');
+    if(side&&rg.length&&!side.querySelector('.rep-panel')){const ord=[...rg].sort((a,b)=>toMin(a.ini)-toMin(b.ini));
+      side.insertAdjacentHTML('beforeend','<section class="panel rep-panel"><div class="panel-hd"><h2 class="h2">Repetem toda semana</h2><span class="muted small">'+rg.length+'</span></div><div class="rep-lista">'+
+        ord.map(r=>'<div class="rep-it" data-act="rotRegra" data-id="'+r.id+'" style="--c:'+rotCor(r.cat)+'"><div><b>'+esc(r.titulo)+'</b><small>'+esc(repResumo(r.dias).replace(/^Repete /,'').replace(/\.$/,''))+(r.ate?' · até '+fmtD(r.ate):'')+'</small></div><span class="rep-hr">'+esc(r.ini)+(r.fim?'–'+esc(r.fim):'')+'</span></div>').join('')+'</div></section>')}
+    const f=$('#rotQuick');
+    if(f&&!f.querySelector('.rq-rep')){const sel=new Set();
+      f.querySelector('button[type=submit]').insertAdjacentHTML('beforebegin','<div class="rq-rep"><span class="rq-rep-l">Repetir toda semana (opcional)</span>'+L1.map((l,i)=>'<button type="button" class="rep-d" data-d="'+i+'" aria-pressed="false" title="'+NOME[i]+'" aria-label="'+NOME[i]+'">'+l+'</button>').join('')+'</div>');
+      f.querySelectorAll('.rq-rep .rep-d').forEach(b=>b.onclick=()=>{const k=+b.dataset.d;sel.has(k)?sel.delete(k):sel.add(k);b.setAttribute('aria-pressed',String(sel.has(k)));
+        f.querySelector('.rq-rep-l').textContent=sel.size?repResumo([...sel]):'Repetir toda semana (opcional)'});
+      const orig=f.onsubmit;f.onsubmit=e=>{if(!sel.size)return orig(e);e.preventDefault();const t=$('#rqT').value.trim();if(!t)return;
+        let ini=$('#rqI').value||'08:00',fim=$('#rqF').value;if(!fim||toMin(fim)<=toMin(ini))fim=minTo(Math.min(toMin(ini)+60,23*60+59));
+        const o={titulo:t,ini,fim,cat:$('#rqC').value,notas:''},Rp={dias:[...sel].sort(),ate:''},Ld=rotLista(d);const r=novaRegra(o,Rp,d);
+        if(Rp.dias.includes(dowDe(d)))Ld.push(Object.assign({id:uid(),feito:false,rep:r.id},campos(o)));rotSalvar(d,Ld);toast('Bloco criado. '+repResumo(Rp.dias))}}};
 })();
 initStore();
 aplicarCor(PERFIL.cor);
