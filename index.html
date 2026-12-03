@@ -1724,7 +1724,7 @@ const rotCor=c=>(rotCats().find(x=>x[0]===c)||[0,'#8c8580'])[1];
 const toMin=t=>{const p=String(t||'0:0').split(':').map(Number);return (p[0]||0)*60+(p[1]||0)};
 const minTo=m=>pad(Math.floor(m/60)%24)+':'+pad(m%60);
 const rotDia=()=>ui.rotDia||today();
-const rotObj=()=>{S.rotina=Object.assign({dias:{},modelos:{}},S.rotina||{});return S.rotina};
+const rotObj=()=>{if(!S.rotina||typeof S.rotina!=='object')S.rotina={};const R=S.rotina;if(!R.dias)R.dias={};if(!R.modelos)R.modelos={};return R};
 const rotLista=d=>[...((rotObj().dias||{})[d]||[])].sort((a,b)=>toMin(a.ini)-toMin(b.ini));
 const ROT_F=()=>[{k:'titulo',label:'O que fazer',req:1,full:1,ph:'Ex.: Reunião com cliente, treino de pernas, estudar'},{k:'ini',label:'Início',type:'time'},{k:'fim',label:'Fim',type:'time'},{k:'cat',label:'Tipo',type:'select',options:rotCats().map(c=>c[0])},{k:'notas',label:'Notas',type:'textarea'}];
 function rotSalvar(d,L){const R=rotObj();R.dias=Object.assign({},R.dias);R.dias[d]=L;
@@ -2623,7 +2623,15 @@ A.backup=baixarBackup;
 .rep-it .rep-hr{margin-left:auto;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rq-rep{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.rq-rep .rep-d{width:34px;height:34px;font-size:12px}
 .rq-rep-l{font-size:12px;color:var(--muted);width:100%}
-@media (max-width:760px){.rt-grid > .stack > .rep-panel{order:-1}}`;
+.rot-todos{display:flex;gap:6px;flex-wrap:wrap}.rot-todos .btn{flex:1 1 auto;justify-content:center}
+@media (max-width:760px){.rt-grid > .stack > .rep-panel{order:-1}}
+/* agenda no celular: dias um embaixo do outro, nada desliza para o lado */
+@media (max-width:760px){
+  #view .ag-week{grid-template-columns:1fr!important;grid-auto-flow:row;grid-auto-columns:auto;overflow:visible;scroll-snap-type:none;touch-action:pan-y;transform:none!important;padding-bottom:0}
+  #view .ag-week .ag-day{min-width:0;min-height:0;scroll-snap-align:none}
+  #view .ag-week .ag-day *{max-width:100%;overflow-wrap:anywhere}
+  #view{overflow-x:clip}
+}`;
   document.head.appendChild(st);
   const ICR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>';
   const L1=['D','S','T','Q','Q','S','S'],NOME=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
@@ -2665,16 +2673,34 @@ A.backup=baixarBackup;
         if(Rp){Object.assign(r,campos(o),Rp);propaga(r)}else tiraRegra(r,addDays(today(),1));garante(today());commit('rotina')},
       onDelete:()=>{tiraRegra(r,today());commit('rotina')}});
     ler=campoRepetir({dias:r.dias,ate:r.ate})};
+  /* aplicar a rotina deste dia em todos os dias (vira o modelo de todos os dias da semana e passa a se repetir todo dia) */
+  A.rotTodos=()=>{const d=rotDia(),R=rotObj(),L=rotLista(d).filter(b=>!b.rep);
+    if(!L.length){toast(rotLista(d).length?'Os blocos deste dia já se repetem':'Monte este dia primeiro');return}
+    const desde=d<today()?today():d,ids=[],antes=JSON.parse(JSON.stringify(R.modelos||{}));
+    L.forEach(b=>{const r=novaRegra(b,{dias:[0,1,2,3,4,5,6],ate:''},desde<d?desde:d);r.desde=today()<d?today():d;ids.push(r.id);b.rep=r.id});
+    R.modelos={};for(let w=0;w<7;w++)R.modelos[w]=L.map(b=>campos(b));
+    R.ultimoTodos={dia:d,regras:ids,modelos:antes,quando:Date.now()};
+    rotSalvar(d,rotLista(d));toast(L.length+' bloco(s) aplicados em todos os dias')};
+  A.rotTodosDesfazer=()=>{const R=rotObj(),U=R.ultimoTodos;if(!U)return;
+    /* os blocos do dia de origem continuam lá, só deixam de se repetir */
+    const L=rotLista(U.dia).map(b=>{if(U.regras.includes(b.rep)){const c=Object.assign({},b);delete c.rep;return c}return b});R.dias=Object.assign({},R.dias);R.dias[U.dia]=L;
+    U.regras.forEach(id=>{const r=regras().find(x=>x.id===id);if(r)tiraRegra(r,'0000-00-00')});
+    R.modelos=U.modelos||{};delete R.ultimoTodos;commit('rotina');toast('Desfeito: os outros dias voltaram como estavam')};
   /* antes de desenhar: garante os blocos de hoje e do dia aberto; depois: ícone de repetição, lista e dias no "Adicionar bloco" */
   const dr=doRender;
   doRender=function(){let m=garante(today());if(route()==='agenda'&&ui.agTab==='rotina')m=garante(rotDia())||m;if(m)commit('rotina');
     dr();
+    if(route()==='agenda'&&matchMedia('(max-width:760px)').matches)document.querySelectorAll('#view .drag-hint').forEach(p=>{p.innerHTML=p.innerHTML.replace('Arraste a semana para o lado (ou use ‹ ›) para trocar de semana.','Use ‹ › lá em cima para trocar de semana.')});
     if(route()!=='agenda'||ui.agTab!=='rotina')return;const d=rotDia(),L=rotLista(d),rg=regras();
     document.querySelectorAll('.rb[data-id]').forEach(el=>{const b=L.find(x=>x.id===el.dataset.id);const sm=el.querySelector('.rb-t small');if(b&&b.rep&&sm&&!sm.querySelector('.rep-ic'))sm.insertAdjacentHTML('afterbegin','<span class="rep-ic" title="Repete toda semana">'+ICR+'</span>')});
     const side=document.querySelector('.rt-grid > .stack');
     if(side&&rg.length&&!side.querySelector('.rep-panel')){const ord=[...rg].sort((a,b)=>toMin(a.ini)-toMin(b.ini));
       side.insertAdjacentHTML('beforeend','<section class="panel rep-panel"><div class="panel-hd"><h2 class="h2">Repetem toda semana</h2><span class="muted small">'+rg.length+'</span></div><div class="rep-lista">'+
         ord.map(r=>'<div class="rep-it" data-act="rotRegra" data-id="'+r.id+'" style="--c:'+rotCor(r.cat)+'"><div><b>'+esc(r.titulo)+'</b><small>'+esc(repResumo(r.dias).replace(/^Repete /,'').replace(/\.$/,''))+(r.ate?' · até '+fmtD(r.ate):'')+'</small></div><span class="rep-hr">'+esc(r.ini)+(r.fim?'–'+esc(r.fim):'')+'</span></div>').join('')+'</div></section>')}
+    const pm=[...document.querySelectorAll('#view .panel')].find(p=>/Rotina-modelo/i.test((p.querySelector('.h2')||{}).textContent||''));
+    if(pm&&!pm.querySelector('.rot-todos')){const box=pm.querySelector('.stack')||pm;const U=rotObj().ultimoTodos;
+      box.insertAdjacentHTML('afterbegin','<div class="rot-todos"><button class="btn pri" data-act="rotTodos" '+(rotLista(d).length?'':'disabled')+'>'+svgI('layers','')+'Aplicar em todos os dias</button>'+
+        (U?'<button class="btn ghost" data-act="rotTodosDesfazer">'+svgI('refresh','')+'Desfazer</button>':'')+'</div>'+(U?'<p class="small muted" style="margin:0">Aplicado a partir de '+fmtD(U.dia)+'. "Desfazer" tira dos outros dias e volta os modelos de antes.</p>':''))}
     const f=$('#rotQuick');
     if(f&&!f.querySelector('.rq-rep')){const sel=new Set();
       f.querySelector('button[type=submit]').insertAdjacentHTML('beforebegin','<div class="rq-rep"><span class="rq-rep-l">Repetir toda semana (opcional)</span>'+L1.map((l,i)=>'<button type="button" class="rep-d" data-d="'+i+'" aria-pressed="false" title="'+NOME[i]+'" aria-label="'+NOME[i]+'">'+l+'</button>').join('')+'</div>');
@@ -2684,6 +2710,85 @@ A.backup=baixarBackup;
         let ini=$('#rqI').value||'08:00',fim=$('#rqF').value;if(!fim||toMin(fim)<=toMin(ini))fim=minTo(Math.min(toMin(ini)+60,23*60+59));
         const o={titulo:t,ini,fim,cat:$('#rqC').value,notas:''},Rp={dias:[...sel].sort(),ate:''},Ld=rotLista(d);const r=novaRegra(o,Rp,d);
         if(Rp.dias.includes(dowDe(d)))Ld.push(Object.assign({id:uid(),feito:false,rep:r.id},campos(o)));rotSalvar(d,Ld);toast('Bloco criado. '+repResumo(Rp.dias))}}};
+})();
+
+/* ---------- agenda: calendário do mês inteiro (toque num dia para ver e criar evento) ---------- */
+(function(){
+  const st=document.createElement('style');st.textContent=`
+.mes-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.mes-dow{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center;padding:2px 0 4px}
+.mc{all:unset;box-sizing:border-box;cursor:pointer;min-height:96px;border-radius:12px;background:var(--surface);border:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden;
+  transition:background-color .25s,border-color .25s,box-shadow .25s,transform .15s}
+.mc:active{transform:scale(.95)}
+.mc:focus-visible{outline:2px solid var(--accent)}
+.mc .n{font-weight:800;font-size:13px;width:24px;height:24px;display:grid;place-items:center;border-radius:999px;flex:none}
+.mc.out{opacity:.4}
+.mc.hoje .n{background:var(--accent);color:var(--accent-ink)}
+.mc.sel{border-color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--fg)}
+.mc .it{font-size:11px;line-height:1.25;padding:2px 5px;border-radius:5px;background:var(--bg);border-left:3px solid var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.mc .it.pz{border-left-style:dashed}
+.mc .mais{font-size:11px;color:var(--muted);padding-left:2px}
+.mc .dots{display:none;gap:3px;flex-wrap:wrap;justify-content:center}
+.mc .dots i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+.mes-dia{margin-top:14px}
+.mes-dia .lista{display:flex;flex-direction:column;gap:6px}
+.mes-dia .ev2.pz{border-left-style:dashed}
+.mes-vazio{color:var(--muted);font-size:14px;padding:6px 0}
+@media (max-width:760px){.mes-cal{gap:4px}.mc{min-height:54px;padding:5px 2px;align-items:center;border-radius:10px}.mc .it,.mc .mais{display:none}.mc .dots{display:flex}}`;
+  document.head.appendChild(st);
+  G.mes={};
+  const DOWC=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+  const mesAtual=()=>ui.mes||today().slice(0,7);
+  const grade=()=>{const ym=mesAtual(),ini=monday(ym+'-01');let n=35;if(addDays(ini,35).slice(0,7)===ym)n=42;return {ym,ini,fim:addDays(ini,n),n}};
+  const doDia=(evs,d)=>evs.filter(e=>e.all?(e.dia<=d&&isoOf(new Date(e.fim.getTime()-1))>=d):e.dia===d);
+  function vMes(tabs){const {ym,ini,fim,n}=grade();const evs=evList(G.mes);const pz=qgPrazos(ini,fim);const hoje=today();
+    let sel=ui.mesSel;if(!sel||sel.slice(0,7)!==ym)sel=hoje.slice(0,7)===ym?hoje:ym+'-01';
+    const [y,m]=ym.split('-').map(Number);
+    const cel=[...Array(n)].map((_,i)=>{const d=addDays(ini,i);const E=doDia(evs,d),P=pz.filter(p=>p.dia===d);const it=[...E.map(e=>({t:(e.all?'':hhmm(e.ini)+' ')+e.titulo,c:e.cor})),...P.map(p=>({t:p.t,c:p.c,pz:1}))];
+      return `<button type="button" class="mc ${d.slice(0,7)!==ym?'out':''} ${d===hoje?'hoje':''} ${d===sel?'sel':''}" data-act="mesDia" data-d="${d}" aria-label="${fmtDL(d)}${it.length?', '+it.length+' item(ns)':''}">
+        <span class="n">${+d.slice(8)}</span>${it.slice(0,3).map(x=>`<span class="it ${x.pz?'pz':''}" style="--c:${x.c}">${esc(x.t)}</span>`).join('')}${it.length>3?`<span class="mais">+${it.length-3}</span>`:''}
+        ${it.length?`<span class="dots">${it.slice(0,4).map(x=>`<i style="--c:${x.c}"></i>`).join('')}</span>`:''}</button>`}).join('');
+    const E=doDia(evs,sel),P=pz.filter(p=>p.dia===sel);const ds=new Date(sel+'T12:00');
+    const lista=E.map(e=>`<div class="ev2" style="--c:${e.cor}" data-act="evVer" data-id="${esc(e.id)}" data-src="mes"><small>${e.all?'dia todo':hhmm(e.ini)+' – '+hhmm(e.fim)}</small><span>${esc(e.titulo)}</span></div>`).join('')+
+      P.map(p=>`<div class="ev2 pz" style="--c:${p.c}"><small>${esc(p.s)} · prazo</small><span>${esc(p.t)}</span></div>`).join('');
+    return header(`Agenda // <em>${MESF[m-1].toLowerCase()} de ${y}</em>`,'Seu mês <span class="tag">inteiro.</span>','',
+      `<div class="hstack"><button class="icon-btn" data-act="mesNav" data-d="-1" aria-label="Mês anterior">‹</button><button class="btn sm ghost" data-act="mesNav" data-d="0">Hoje</button><span class="small" style="font-weight:700;min-width:96px;text-align:center">${MESF[m-1]} ${y}</span><button class="icon-btn" data-act="mesNav" data-d="1" aria-label="Próximo mês">›</button></div><button class="btn pri" data-act="novoEvento" data-dia="${sel}">+ Evento</button>`)+tabs+
+      `<section class="panel" style="padding:12px"><div class="mes-cal">${DOWC.map(x=>`<div class="mes-dow">${x}</div>`).join('')}${cel}</div></section>
+      <section class="panel mes-dia"><div class="panel-hd"><h2 class="h2">${DOWF[ds.getDay()]}, ${ds.getDate()} de ${MESF[ds.getMonth()].toLowerCase()}</h2><button class="btn sm pri" data-act="novoEvento" data-dia="${sel}">+ Evento neste dia</button></div>
+        <div class="lista">${lista||'<div class="mes-vazio">Nada marcado. Toque em "+ Evento neste dia" (ou toque de novo no dia) para criar.</div>'}</div></section>
+      <p class="drag-hint">${svgI('calendar','')} Toque num dia para ver o que tem nele. Tocando de novo no mesmo dia, você já cria um evento ali.</p>`}
+  const vAg=vAgenda;
+  vAgenda=function(){const k=ui.agTab||'semana';
+    const tabs=`<div class="tabs" role="tablist">${[['semana','Semana','calendar'],['mes','Mês','grid'],['rotina','Rotina do dia','clock']].map(([key,l,ic])=>`<button role="tab" aria-selected="${k===key}" data-act="agTab" data-k="${key}">${svgI(ic,'')}${l}</button>`).join('')}</div>`;
+    if(k==='mes')return vMes(tabs);const h=vAg();return h.replace(/<div class="tabs" role="tablist">[\s\S]*?<\/div>/,tabs)};
+  const afAg=AFTER.agenda;
+  AFTER.agenda=()=>{if(ui.agTab==='mes'){const {ini,fim}=grade();gWatch(G.mes,GCAL,'list_events',{startTime:ini+'T00:00:00',endTime:fim+'T00:00:00',orderBy:'startTime',pageSize:500});return}afAg()};
+  A.mesDia=el=>{const d=el.dataset.d;if(ui.mesSel===d&&d.slice(0,7)===mesAtual()){novoEvento(d);return}ui.mesSel=d;ui.mes=d.slice(0,7);render()};
+  A.mesNav=el=>{const k=+el.dataset.d;if(!k){ui.mes=today().slice(0,7);ui.mesSel=today()}else{const [y,m]=mesAtual().split('-').map(Number);const dt=new Date(y,m-1+k,1);ui.mes=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');ui.mesSel=null}render()};
+})();
+/* ===== Saúde · Treino da semana: no celular os outros dias viram só ícone e o dia de hoje cresce e mostra o nome inteiro ===== */
+(function(){
+  const st=document.createElement('style');st.textContent=`
+.wd .wd-ic{display:none;color:var(--muted)}.wd .wd-ic svg{width:18px;height:18px}
+.wd.done .wd-ic{color:var(--accent)}
+@media (max-width:760px){
+  #view .week{display:flex;gap:4px}
+  #view .week .wd{flex:1 1 0;min-width:0;padding:8px 2px;align-items:center;gap:6px}
+  #view .week .wd b{font-size:10px;letter-spacing:.04em}
+  #view .week .wd:not(.now) .wd-nm,#view .week .wd:not(.now) .small{display:none}
+  #view .week .wd:not(.now) .wd-ic{display:grid;place-items:center;height:22px}
+  #view .week .wd.now{flex:3.4 1 0;align-items:flex-start;padding:8px 10px;box-shadow:0 0 0 1px var(--accent) inset}
+  #view .week .wd.now .wd-nm{font-size:13px;line-height:1.25;overflow-wrap:normal;word-break:normal}
+  #view .week .wd.now b{color:var(--accent)}
+}`;document.head.appendChild(st);
+  const dr=doRender;
+  doRender=function(){const r=dr.apply(this,arguments);
+    if(route()==='saude')document.querySelectorAll('#view .week .wd[data-dia]').forEach(el=>{if(el.querySelector('.wd-ic'))return;
+      const t=(S.saude.treinos||[]).find(x=>x.dia===+el.dataset.dia)||{};const nm=el.querySelector('b + span');if(nm)nm.classList.add('wd-nm');
+      const desc=!t.nome||/descanso|folga|off/i.test(t.nome);
+      el.querySelector('b').insertAdjacentHTML('afterend','<i class="wd-ic" aria-hidden="true">'+(t.nome?svgI(desc?'moon':'dumbbell',''):'—')+'</i>');
+      el.title=DOWF[+el.dataset.dia]+': '+(t.nome||'sem treino');el.setAttribute('aria-label',el.title)});
+    return r};
 })();
 initStore();
 aplicarCor(PERFIL.cor);
