@@ -2790,6 +2790,58 @@ A.backup=baixarBackup;
       el.title=DOWF[+el.dataset.dia]+': '+(t.nome||'sem treino');el.setAttribute('aria-label',el.title)});
     return r};
 })();
+/* ===== Saúde · Dieta fixa com horário + refeição extra só do dia; Treino: amanhã em azul ===== */
+(function(){
+  /* formulário da dieta fixa: horário primeiro e obrigatório */
+  const iH=REF_F.findIndex(f=>f.k==='hora');if(iH>0){const h=REF_F.splice(iH,1)[0];REF_F.unshift(h)}
+  REF_F.forEach(f=>{if(f.k==='hora'){f.req=1;f.label='Hora de comer'}if(f.k==='nome')f.ph='Ex.: Café da manhã, almoço, pré-treino'});
+  const EX_F=[{k:'hora',label:'Hora',type:'time'},{k:'nome',label:'Refeição extra',req:1,ph:'Ex.: Lanche, açaí, sobremesa'},{k:'itens',label:'O que comeu',type:'textarea'},{k:'kcal',label:'Calorias (kcal)',type:'num'},{k:'prot',label:'Proteína (g)',type:'num'}];
+  const extras=(d,criar)=>{const r=sdReg(d,criar);if(!r)return [];r.d=r.d||{};if(!Array.isArray(r.d.extras)){if(!criar)return [];r.d.extras=[]}return r.d.extras};
+  /* a dieta do dia = dieta fixa + extras daquele dia (os extras só contam nesse dia) */
+  const dOrig=dietaDo;
+  dietaDo=function(d){const X=extras(d),ids=new Set(X.map(x=>x.id));const r=sdReg(d);const refs=(r&&r.d&&r.d.refs)||{};
+    const L=dOrig(d).filter(m=>!ids.has(m.id));
+    X.forEach(x=>L.push({id:x.id,n:x.nome,h:x.hora||'',k:+x.kcal||0,p:+x.prot||0,itens:x.itens||'',ok:refs[x.id]?refs[x.id].ok:true,extra:true}));
+    return L.sort((a,b)=>(a.h||'99').localeCompare(b.h||'99'))};
+  const rm=A.refMarca;
+  A.refMarca=e=>{const d=sdDia(),x=extras(d).find(y=>y.id===e.dataset.id);if(!x)return rm(e);
+    const r=sdReg(d,true);r.d.refs=Object.assign({},r.d.refs);const v=e.dataset.v==='1',atual=r.d.refs[x.id]?r.d.refs[x.id].ok:true;
+    r.d.refs[x.id]={ok:atual===v?!v:v,n:x.nome,h:x.hora||'',k:+x.kcal||0,p:+x.prot||0};commit('saude')};
+  const dt=A.dietaTudo;
+  A.dietaTudo=()=>{dt();const d=sdDia(),r=sdReg(d,true);r.d.refs=Object.assign({},r.d.refs);extras(d).forEach(x=>{r.d.refs[x.id]={ok:true,n:x.nome,h:x.hora||'',k:+x.kcal||0,p:+x.prot||0}});commit('saude')};
+  const formExtra=(d,x)=>openForm({title:(x?'Editar refeição extra · ':'Refeição extra · ')+(d===today()?'hoje':fmtD(d)),fields:EX_F,
+    value:x?Object.assign({},x):{hora:new Date().toTimeString().slice(0,5)},
+    onSave:o=>{const L=extras(d,true);if(x)Object.assign(L.find(y=>y.id===x.id)||{},o);else L.push(Object.assign({id:uid()},o));sdLimpar();commit('saude');if(!x)toast('Extra adicionado. Só conta neste dia.')},
+    onDelete:x?()=>{const r=sdReg(d,true);r.d.extras=extras(d).filter(y=>y.id!==x.id);if(r.d.refs)delete r.d.refs[x.id];commit('saude')}:null});
+  A.refExtra=()=>formExtra(sdDia(),null);
+  A.refExtraEd=e=>{const d=sdDia(),x=extras(d).find(y=>y.id===e.dataset.id);if(x)formExtra(d,x)};
+  const st=document.createElement('style');st.textContent=`
+.sd-ref.extra{border-left-style:dashed}
+.sd-ref .badge.xtra{font-size:10px;padding:1px 6px;margin-left:4px;vertical-align:1px}
+.sd-ref .t b.clk{cursor:pointer}
+.sd-xadd{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.wd.amanha{border-color:#2f6bff!important;background:rgba(47,107,255,.13)!important;box-shadow:0 0 0 1px #2f6bff inset}
+.wd.amanha b,.wd.amanha .wd-ic,.wd.amanha .wd-nm{color:#2f6bff!important}
+.wd.amanha .wd-tag{display:block;font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#2f6bff}
+.wd .wd-tag{display:none}
+@media (max-width:760px){#view .week .wd.amanha .wd-tag{display:none}}`;document.head.appendChild(st);
+  const dr=doRender;
+  doRender=function(){const r=dr.apply(this,arguments);if(route()!=='saude')return r;
+    const d=sdDia(),X=extras(d);
+    /* marca os extras na lista do dia */
+    X.forEach(x=>{const b=document.querySelector('#view .sd-hoje [data-act="refMarca"][data-id="'+x.id+'"]');const row=b&&b.closest('.sd-ref');if(!row||row.classList.contains('extra'))return;
+      row.classList.add('extra');const t=row.querySelector('.t b');if(t){t.insertAdjacentHTML('beforeend',' <span class="badge xtra">extra</span>');t.classList.add('clk');t.dataset.act='refExtraEd';t.dataset.id=x.id;t.title='Editar ou apagar este extra'}});
+    /* botão para adicionar extra no quadro Dieta de hoje */
+    const box=[...document.querySelectorAll('#view .sd-hoje .sd-box')].find(b=>/Dieta/.test((b.querySelector('.sd-tt')||{}).textContent||''));
+    if(box&&!box.querySelector('.sd-xadd'))box.insertAdjacentHTML('beforeend','<div class="sd-xadd"><button class="btn sm" data-act="refExtra">+ Refeição extra</button><span class="small muted">Só conta '+(d===today()?'hoje':'neste dia')+'.</span></div>');
+    /* quadro da dieta fixa */
+    document.querySelectorAll('#view .panel .h2').forEach(h=>{if(h.textContent==='Dieta (modelo do dia)'){h.textContent='Dieta fixa';const s=h.parentElement.querySelector('.muted');if(s)s.textContent='Suas refeições de todo dia, com a hora de comer. Aparecem em "Hoje" para você marcar. Comeu algo a mais? Use "+ Refeição extra" lá em cima: só conta naquele dia.'}});
+    document.querySelectorAll('#view .sd-hoje p.small').forEach(q=>{if(q.textContent.includes("Dieta (modelo do dia)"))q.textContent='Monte sua dieta fixa no quadro "Dieta fixa" abaixo.'});
+    /* treino de amanhã em azul */
+    const am=(new Date().getDay()+1)%7;
+    document.querySelectorAll('#view .week .wd[data-dia]').forEach(el=>{if(+el.dataset.dia===am&&!el.classList.contains('amanha')){el.classList.add('amanha');el.querySelector('b').insertAdjacentHTML('afterend','<span class="wd-tag">amanhã</span>');el.title='Amanhã · '+el.title}});
+    return r};
+})();
 initStore();
 aplicarCor(PERFIL.cor);
 if(!PERFIL_OK())setTimeout(()=>abrirConfig(true),80);
