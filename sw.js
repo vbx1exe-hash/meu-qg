@@ -1,5 +1,5 @@
 // Meu QG: funciona sem internet depois da primeira abertura.
-const V='meu-qg-v28';
+const V='meu-qg-v29';
 const BASE=['./','./index.html','./manifest.webmanifest','./painel-192.png','./painel-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(BASE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('message',e=>{if(e.data==='pular')self.skipWaiting()});
